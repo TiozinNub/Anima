@@ -41,6 +41,12 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # Two Minecraft nodes at a time, and the snapshot job waits for this matrix (its `needs`):
+      # each job peaks at ~2.3 GB (Gradle daemon, its worker, the 2G smoke server), and every CI
+      # job on talos shares one 6 GB memory cap (infra clusters/pantheon/gitea-actions,
+      # statefulset-dind-memory-cap.yaml). All four at once plus the snapshot took ~9 GB and
+      # OOM-killed pods across talos on 2026-12-01; past the cap, a build is what gets killed.
+      max-parallel: 2
       matrix:
         # 1.20.1 and 1.21.1 are temporarily dropped — the constraint is Autarkia's (Person needs
         # the 1.21.9+ Avatar pipeline) and this node set is kept identical to it deliberately.
@@ -192,7 +198,10 @@ jobs:
   # Lagging is allowed as for any non-primary node, strict on the nightly. Never on a tag: nothing
   # here reaches Modrinth, and a release must not wait on Mojang's week.
   snapshot:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    # After the matrix, for memory (see build's max-parallel); `always()` so a node that fails
+    # still lets the snapshot run, as when they ran side by side.
+    needs: build
+    if: ${{ always() && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     continue-on-error: ${{ github.event_name != 'schedule' }}
